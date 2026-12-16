@@ -1,9 +1,10 @@
-import html
-import re
-from urllib.parse import urlsplit
+import os
+import sys
+import time
 
-import feedparser
 import requests
+
+import bot_new
 
 CHANNEL = '@YourNewsGames'
 FEEDS = {
@@ -15,143 +16,89 @@ FEEDS = {
 }
 
 
-class TranslationError(RuntimeError):
-    pass
-
-
-def read_feed(feed_url):
-    r = requests.get(
-        feed_url,
-        headers={'User-Agent': 'YourNewsGamesBot/1.0 (RSS reader)'},
-        timeout=25,
-    )
-    r.raise_for_status()
-    return feedparser.parse(r.content).entries
-
-
-def web_url(link):
-    link = (link or '').strip()
-    return link if urlsplit(link).scheme in ('http', 'https') and len(link) < 2000 else None
-
-
-def translate_title(title):
-    if len(title.encode('utf-8')) > 500:
-        title = title.encode('utf-8')[:497].decode('utf-8', errors='ignore').rstrip() + '…'
-    try:
-        r = requests.get(
-            'https://api.mymemory.translated.net/get',
-            params={'q': title, 'langpair': 'en|ru'},
-            timeout=25,
-        )
-    except requests.RequestException:
-        raise TranslationError('MyMemory: не удалось подключиться.') from None
-    if r.status_code == 429:
-        raise TranslationError('MyMemory: достигнут лимит запросов.')
-    if r.status_code != 200:
-        raise TranslationError(f'MyMemory: ошибка HTTP {r.status_code}.')
-    try:
-        data = r.json()
-        status = str(data['responseStatus'])
-        if status != '200' or data.get('quotaFinished') is True:
-            raise TranslationError(f'MyMemory: перевод недоступен (статус {status}).')
-        translated = ' '.join(data['responseData']['translatedText'].split())
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise TranslationError('MyMemory: неожиданный ответ.') from None
-    if not re.search(r'[А-Яа-яЁё]', translated) or translated.casefold() == title.casefold():
-        raise TranslationError('MyMemory: русский перевод не получен.')
-    return translated
-
-
-def translate_long(text):
-    """Переводит длинный текст, разбивая его на куски по ~450 байт."""
-    if not text:
-        return ''
-    parts = []
-    current = ''
-    for word in text.split():
-        candidate = (current + ' ' + word).strip()
-        if len(candidate.encode('utf-8')) > 450 and current:
-            parts.append(current)
-            current = word
-        else:
-            current = candidate
-    if current:
-        parts.append(current)
-
-    translated_parts = []
-    for part in parts:
+def check(token):
+    bot_new.CHANNEL = CHANNEL
+    for source, feed_url in FEEDS.items():
         try:
-            translated_parts.append(translate_title(part))
-        except TranslationError:
-            # если кусок не перевёлся — оставляем оригинал, чтобы не терять текст
-            translated_parts.append(part)
-    return ' '.join(translated_parts)
+            entries = bot_new.read_feed(feed_url)
+        except requests.RequestException as err:
+            print(f'{source}: {err}', flush=True)
+            continue
+
+        items = []
+        for entry in entries:
+            url = bot_new.web_url(entry.get('link'))
+            title = ' '.join(entry.get('title', '').split())
+            if url and title:
+                items.append((entry, url, title))
+
+        if not items:
+            print(f'{source}: нет записей.', flush=True)
+            continue
+
+        for entry, url, title in items[:2]:
+            if source in ('StopGame', 'Игромания', 'DTF'):
+                translated_title = title
+                full_summary = bot_new.entry_summary(entry)
+
+            else:
+                try:
+                    translated_title = bot_new.translate_title(title)
+                except bot_new.TranslationError as err:
+                    print(f'{source}: {err}', flush=True)
+                    continue
+
+                raw_summary = bot_new.entry_summary(entry)
+                try:
+                    full_summary = bot_new.translate_long(raw_summary) if raw_summary else ''
+                except bot_new.TranslationError:
+                    full_summary = ''
+
+            photo = bot_new.rss_image(entry, url) or bot_new.article_image(url, feed_url)
+
+            # 1. Фото + короткий заголовок + источник + кнопка «Читать»
+            short_caption = bot_new.caption(translated_title, source, url, '')
+            try:
+                bot_new.send(token, short_caption, photo, url)
+            except RuntimeError as err:
+                print(f'{source}: {err}', flush=True)
+                return
+
+            # 2. Отдельное сообщение с полным текстом (если есть)
+            if full_summary and full_summary.strip() != translated_title.strip():
+                try:
+                    bot_new.send(token, full_summary[:4096])
+                except RuntimeError as err:
+                    print(f'{source}: {err}', flush=True)
+                    return
+
+            print(f'Опубликовано: {translated_title}', flush=True)
+            time.sleep(4)
 
 
-def entry_summary(entry):
-    raw = entry.get('summary') or entry.get('description') or ''
-    raw = re.sub(r'<[^>]+>', ' ', raw)
-    raw = html.unescape(raw)
-    return ' '.join(raw.split())
+def main():
+    if '--test-translation' in sys.argv:
+        print(bot_new.translate_title('The game received a new update'))
+        return
+
+    token = os.environ.get('TG_TOKEN', '').strip()
+    if not token:
+        sys.exit('Переменная TG_TOKEN не задана.')
+
+    if '--test' in sys.argv:
+        bot_new.CHANNEL = CHANNEL
+        bot_new.send(token, '🎮 Проверка связи: новостной бот подключён.')
+        print('Тестовый пост отправлен.')
+        return
+
+    print(f'Запуск для {CHANNEL}.', flush=True)
+    check(token)
 
 
-def rss_image(entry, url):
-    for key in ('media_content', 'media_thumbnail'):
-        for m in entry.get(key, []) or []:
-            if m.get('url'):
-                return m['url']
-    for enc in entry.get('enclosures', []) or []:
-        if enc.get('type', '').startswith('image/') and enc.get('href'):
-            return enc['href']
-    return None
-
-
-def article_image(article_url, feed_url):
+if __name__ == '__main__':
     try:
-        r = requests.get(article_url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=25)
-        r.raise_for_status()
-    except requests.RequestException:
-        return None
-    m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', r.text)
-    if not m:
-        m = re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', r.text)
-    return m.group(1) if m else None
-
-
-def caption(translated, source, url, summary=''):
-    text = translated
-    if summary:
-        text = f'{translated}\n\n{summary}'
-    text = f'{text}\n\nИсточник: {source}'
-    return text[:1024]
-
-
-def send(token, text, photo=None, url=None):
-    if photo:
-        payload = {
-            'chat_id': CHANNEL,
-            'photo': photo,
-            'caption': text[:1024],
-        }
-        if url:
-            payload['reply_markup'] = {
-                'inline_keyboard': [[{'text': 'Читать', 'url': url}]]
-            }
-        r = requests.post(
-            f'https://api.telegram.org/bot{token}/sendPhoto',
-            json=payload,
-            timeout=25,
-        )
-    else:
-        r = requests.post(
-            f'https://api.telegram.org/bot{token}/sendMessage',
-            json={'chat_id': CHANNEL, 'text': text[:4096]},
-            timeout=25,
-        )
-    try:
-        data = r.json()
-    except ValueError:
-        raise RuntimeError('Telegram: неожиданный ответ.') from None
-    if not isinstance(data, dict) or not data.get('ok'):
-        raise RuntimeError(f'Telegram: не удалось отправить (HTTP {r.status_code}, {data})')
-    return data
+        main()
+    except KeyboardInterrupt:
+        print('Бот остановлен.')
+    except RuntimeError as err:
+        sys.exit(str(err))
