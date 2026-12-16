@@ -35,8 +35,8 @@ def web_url(link):
 
 
 def translate_title(title):
-    if len(title.encode('utf-8')) > 1024:
-        title = title.encode('utf-8')[:1024].decode('utf-8', errors='ignore').rstrip() + '…'
+    if len(title.encode('utf-8')) > 500:
+        title = title.encode('utf-8')[:497].decode('utf-8', errors='ignore').rstrip() + '…'
     try:
         r = requests.get(
             'https://api.mymemory.translated.net/get',
