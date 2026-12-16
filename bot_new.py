@@ -8,32 +8,23 @@ import requests
 CHANNEL = '@YourNewsGames'
 
 FEEDS = {
-    # Игры (англ.)
-    'PC Gamer': 'https://www.pcgamer.com/rss/',
-    'GameSpot': 'https://www.gamespot.com/feeds/news/',
-    'Eurogamer': 'https://www.eurogamer.net/feed',
-    'IGN': 'https://www.ign.com/rss/v2/articles/feed?categories=news',
-
     # Игры (рус.)
     'StopGame': 'https://stopgame.ru/rss/news.xml',
     'Игромания': 'https://www.igromania.ru/rss/news.xml',
-    'iXBT Games': 'https://ixbt.games/export/rss.xml',
-    'Shazoo': 'https://shazoo.ru/feed/rss',
-    'VGTimes': 'https://vgtimes.ru/rss.xml',
+
+    # Киберспорт (рус.)
+    'Cybersport.ru': 'https://www.cybersport.ru/rss/materials',
+    'Cyber.sports.ru': 'https://cyber.sports.ru/rss/topnews.xml',
+    'Metaratings': 'https://metaratings.ru/rss/news/',
+    'Escorenews': 'https://escorenews.com/rss',
 
     # Гаджеты и технологии (рус.)
     '4PDA': 'https://4pda.to/feed/',
-    'Mobile-review': 'https://mobile-review.com/all/feed/',
     '3DNews': 'https://3dnews.ru/news/rss/',
-    'iXBT': 'http://www.ixbt.com/export/news.rss',
     'Ferra': 'https://ferra.ru/export/news-rss.xml',
-    'Trashbox': 'https://trashbox.ru/feed/news/',
 }
 
-RUSSIAN_SOURCES = {
-    'StopGame', 'Игромания', 'iXBT Games', 'Shazoo', 'VGTimes',
-    '4PDA', 'Mobile-review', '3DNews', 'iXBT', 'Ferra', 'Trashbox',
-}
+RUSSIAN_SOURCES = set(FEEDS.keys())
 
 
 class TranslationError(RuntimeError):
@@ -84,7 +75,6 @@ def translate_title(title):
 
 
 def translate_long(text, max_bytes=450):
-    """Переводит текст, но не длиннее max_bytes (для одного куска)."""
     if not text:
         return ''
     if len(text.encode('utf-8')) > max_bytes:
@@ -128,7 +118,6 @@ def article_image(article_url, feed_url):
 def caption(translated, source, url, summary=''):
     text = html.escape(translated)
     if summary:
-        # обрезаем описание до ~500 символов, чтобы влезло вместе с заголовком
         short = summary[:500].rstrip()
         if len(summary) > 500:
             short += '…'
