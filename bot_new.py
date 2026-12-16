@@ -1,3 +1,4 @@
+import html
 import re
 from urllib.parse import urlsplit
 
@@ -61,6 +62,13 @@ def translate_title(title):
     return translated
 
 
+def entry_summary(entry):
+    raw = entry.get('summary') or entry.get('description') or ''
+    raw = re.sub(r'<[^>]+>', ' ', raw)
+    raw = html.unescape(raw)
+    return ' '.join(raw.split())
+
+
 def rss_image(entry, url):
     for key in ('media_content', 'media_thumbnail'):
         for m in entry.get(key, []) or []:
@@ -84,8 +92,12 @@ def article_image(article_url, feed_url):
     return m.group(1) if m else None
 
 
-def caption(translated, source, url):
-    return f'{translated}\n\nИсточник: {source}'
+def caption(translated, source, url, summary=''):
+    text = translated
+    if summary:
+        text = f'{translated}\n\n{summary}'
+    text = f'{text}\n\nИсточник: {source}'
+    return text[:1024]
 
 
 def send(token, text, photo=None, url=None):
