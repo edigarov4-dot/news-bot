@@ -48,9 +48,9 @@ def check(token):
                     continue
 
                 raw_summary = bot_new.entry_summary(entry)
-                if len(raw_summary.encode('utf-8')) > 1024:
+                if len(raw_summary.encode('utf-8')) > 480:
                     raw_summary = (
-                        raw_summary.encode('utf-8')[:1024:]
+                        raw_summary.encode('utf-8')[:477:]
                         .decode('utf-8', errors='ignore')
                         .rstrip() + '…'
                     )
