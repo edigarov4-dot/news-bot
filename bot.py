@@ -31,11 +31,10 @@ def check(token):
             print(f'{source}: нет записей.', flush=True)
             continue
 
-        # Берём только 1 самую свежую новость с источника, чтобы не спамить
         for entry, url, title in items[:1]:
             if source in RUSSIAN_SOURCES:
                 translated_title = title
-                full_summary = bot_new.entry_summary(entry)
+                summary = bot_new.entry_summary(entry)
             else:
                 try:
                     translated_title = bot_new.translate_title(title)
@@ -44,26 +43,16 @@ def check(token):
                     continue
 
                 raw_summary = bot_new.entry_summary(entry)
-                try:
-                    full_summary = bot_new.translate_long(raw_summary) if raw_summary else ''
-                except bot_new.TranslationError:
-                    full_summary = ''
+                summary = bot_new.translate_long(raw_summary) if raw_summary else ''
 
             photo = bot_new.rss_image(entry, url) or bot_new.article_image(url, feed_url)
+            caption = bot_new.caption(translated_title, source, url, summary)
 
-            short_caption = bot_new.caption(translated_title, source, url, '')
             try:
-                bot_new.send(token, short_caption, photo, url)
+                bot_new.send(token, caption, photo, url)
             except RuntimeError as err:
                 print(f'{source}: {err}', flush=True)
                 return
-
-            if full_summary and full_summary.strip() != translated_title.strip():
-                try:
-                    bot_new.send(token, full_summary[:4096])
-                except RuntimeError as err:
-                    print(f'{source}: {err}', flush=True)
-                    return
 
             print(f'Опубликовано: {translated_title}', flush=True)
             time.sleep(4)
