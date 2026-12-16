@@ -7,13 +7,8 @@ import requests
 import bot_new
 
 CHANNEL = '@YourNewsGames'
-FEEDS = {
-    'PC Gamer': 'https://www.pcgamer.com/rss/',
-    'GameSpot': 'https://www.gamespot.com/feeds/news/',
-    'Eurogamer': 'https://www.eurogamer.net/feed',
-    'IGN': 'https://www.ign.com/rss/v2/articles/feed?categories=news',
-    'StopGame': 'https://stopgame.ru/rss/news.xml',
-}
+FEEDS = bot_new.FEEDS
+RUSSIAN_SOURCES = bot_new.RUSSIAN_SOURCES
 
 
 def check(token):
@@ -36,11 +31,11 @@ def check(token):
             print(f'{source}: нет записей.', flush=True)
             continue
 
-        for entry, url, title in items[:2]:
-            if source in ('StopGame', 'Игромания', 'DTF'):
+        # Берём только 1 самую свежую новость с источника, чтобы не спамить
+        for entry, url, title in items[:1]:
+            if source in RUSSIAN_SOURCES:
                 translated_title = title
                 full_summary = bot_new.entry_summary(entry)
-
             else:
                 try:
                     translated_title = bot_new.translate_title(title)
@@ -56,7 +51,6 @@ def check(token):
 
             photo = bot_new.rss_image(entry, url) or bot_new.article_image(url, feed_url)
 
-            # 1. Фото + короткий заголовок + источник + кнопка «Читать»
             short_caption = bot_new.caption(translated_title, source, url, '')
             try:
                 bot_new.send(token, short_caption, photo, url)
@@ -64,7 +58,6 @@ def check(token):
                 print(f'{source}: {err}', flush=True)
                 return
 
-            # 2. Отдельное сообщение с полным текстом (если есть)
             if full_summary and full_summary.strip() != translated_title.strip():
                 try:
                     bot_new.send(token, full_summary[:4096])
