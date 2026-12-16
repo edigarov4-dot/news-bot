@@ -37,19 +37,35 @@ def check(token):
             continue
 
         for entry, url, title in items[:2]:
-            try:
-                translated = title if source == 'StopGame' else bot_new.translate_title(title)
-            except bot_new.TranslationError as err:
-                print(f'{source}: {err}', flush=True)
-                continue
+            if source == 'StopGame':
+                translated_title = title
+                summary = bot_new.entry_summary(entry)
+            else:
+                try:
+                    translated_title = bot_new.translate_title(title)
+                except bot_new.TranslationError as err:
+                    print(f'{source}: {err}', flush=True)
+                    continue
+
+                raw_summary = bot_new.entry_summary(entry)
+                if len(raw_summary.encode('utf-8')) > 480:
+                    raw_summary = (
+                        raw_summary.encode('utf-8')[:477]
+                        .decode('utf-8', errors='ignore')
+                        .rstrip() + '…'
+                    )
+                try:
+                    summary = bot_new.translate_title(raw_summary) if raw_summary else ''
+                except bot_new.TranslationError:
+                    summary = ''
 
             photo = bot_new.rss_image(entry, url) or bot_new.article_image(url, feed_url)
             try:
-                bot_new.send(token, bot_new.caption(translated, source, url), photo, url)
+                bot_new.send(token, bot_new.caption(translated_title, source, url, summary), photo, url)
             except RuntimeError as err:
                 print(f'{source}: {err}', flush=True)
                 return
-            print(f'Опубликовано: {translated}', flush=True)
+            print(f'Опубликовано: {translated_title}', flush=True)
             time.sleep(4)
 
 
