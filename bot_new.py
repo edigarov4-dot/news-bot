@@ -83,29 +83,16 @@ def translate_title(title):
     return translated
 
 
-def translate_long(text):
-    """Переводит длинный текст, разбивая его на куски по ~450 байт."""
+def translate_long(text, max_bytes=450):
+    """Переводит текст, но не длиннее max_bytes (для одного куска)."""
     if not text:
         return ''
-    parts = []
-    current = ''
-    for word in text.split():
-        candidate = (current + ' ' + word).strip()
-        if len(candidate.encode('utf-8')) > 450 and current:
-            parts.append(current)
-            current = word
-        else:
-            current = candidate
-    if current:
-        parts.append(current)
-
-    translated_parts = []
-    for part in parts:
-        try:
-            translated_parts.append(translate_title(part))
-        except TranslationError:
-            translated_parts.append(part)
-    return ' '.join(translated_parts)
+    if len(text.encode('utf-8')) > max_bytes:
+        text = text.encode('utf-8')[:max_bytes - 3].decode('utf-8', errors='ignore').rstrip() + '…'
+    try:
+        return translate_title(text)
+    except TranslationError:
+        return text
 
 
 def entry_summary(entry):
@@ -141,7 +128,11 @@ def article_image(article_url, feed_url):
 def caption(translated, source, url, summary=''):
     text = html.escape(translated)
     if summary:
-        text = f'{text}\n\n{html.escape(summary)}'
+        # обрезаем описание до ~500 символов, чтобы влезло вместе с заголовком
+        short = summary[:500].rstrip()
+        if len(summary) > 500:
+            short += '…'
+        text = f'{text}\n\n{html.escape(short)}'
     safe_url = html.escape(url or '', quote=True)
     safe_source = html.escape(source)
     text = f'{text}\n\nИсточник: <a href="{safe_url}">{safe_source}</a>'
