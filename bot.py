@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -17,88 +18,100 @@ SEEN_PATH = Path(__file__).resolve().parent / 'seen.json'
 MAX_SEEN = 2000
 
 
+def norm_title(text):
+    return re.sub(r'\s+', ' ', text).strip().casefold()
+
+
 def load_seen():
+    urls, titles = set(), set()
     if not SEEN_PATH.exists():
-        return set()
+        return urls, titles
     try:
         data = json.loads(SEEN_PATH.read_text(encoding='utf-8'))
-        if isinstance(data, list):
-            return set(data)
+        if isinstance(data, dict):
+            urls = set(data.get('urls', []))
+            titles = set(data.get('titles', []))
+        elif isinstance(data, list):
+            urls = set(data)
     except (ValueError, OSError):
         pass
-    return set()
+    return urls, titles
 
 
-def save_seen(seen):
-    # оставляем последние MAX_SEEN ссылок, чтобы файл не разрастался
-    items = list(seen)[-MAX_SEEN:]
+def save_seen(urls, titles):
+    data = {
+        'urls': list(urls)[-MAX_SEEN:],
+        'titles': list(titles)[-MAX_SEEN:],
+    }
     SEEN_PATH.write_text(
-        json.dumps(items, ensure_ascii=False, indent=2),
+        json.dumps(data, ensure_ascii=False, indent=2),
         encoding='utf-8',
     )
 
 
 def check(token):
     bot_new.CHANNEL = CHANNEL
-    seen = load_seen()
+    seen_urls, seen_titles = load_seen()
     posted = 0
 
-    for source, feed_url in FEEDS.items():
-        if posted >= MAX_POSTS_PER_RUN:
-            print(f'Достигнут лимит {MAX_POSTS_PER_RUN} постов за запуск.', flush=True)
-            break
-
-        try:
-            entries = bot_new.read_feed(feed_url)
-        except requests.RequestException as err:
-            print(f'{source}: {err}', flush=True)
-            continue
-
-        items = []
-        for entry in entries:
-            url = bot_new.web_url(entry.get('link'))
-            title = ' '.join(entry.get('title', '').split())
-            if url and title:
-                items.append((entry, url, title))
-
-        if not items:
-            print(f'{source}: нет записей.', flush=True)
-            continue
-
-        # ищем первую новость с этого источника, которую ещё не отправляли
-        for entry, url, title in items:
-            if url in seen:
-                continue
-
-            if source in RUSSIAN_SOURCES:
-                translated_title = title
-                summary = bot_new.entry_summary(entry)
-            else:
-                try:
-                    translated_title = bot_new.translate_title(title)
-                except bot_new.TranslationError as err:
-                    print(f'{source}: {err}', flush=True)
-                    continue
-
-                raw_summary = bot_new.entry_summary(entry)
-                summary = bot_new.translate_long(raw_summary) if raw_summary else ''
-
-            photo = bot_new.rss_image(entry, url) or bot_new.article_image(url, feed_url)
-            caption = bot_new.caption(translated_title, source, url, summary)
+    try:
+        for source, feed_url in FEEDS.items():
+            if posted >= MAX_POSTS_PER_RUN:
+                print(f'Достигнут лимит {MAX_POSTS_PER_RUN} постов за запуск.', flush=True)
+                break
 
             try:
-                bot_new.send(token, caption, photo, url)
-            except RuntimeError as err:
+                entries = bot_new.read_feed(feed_url)
+            except requests.RequestException as err:
                 print(f'{source}: {err}', flush=True)
-                return
+                continue
 
-            seen.add(url)
-            posted += 1
-            print(f'Опубликовано: {translated_title}', flush=True)
-            time.sleep(4)
-            break  # с одного источника — максимум одну новость за запуск
+            items = []
+            for entry in entries:
+                url = bot_new.web_url(entry.get('link'))
+                title = ' '.join(entry.get('title', '').split())
+                if url and title:
+                    items.append((entry, url, title))
 
-    save_seen(seen)
+            if not items:
+                print(f'{source}: нет записей.', flush=True)
+                continue
+
+            for entry, url, title in items:
+                nt = norm_title(title)
+                if url in seen_urls or nt in seen_titles:
+                    continue
+
+                if source in RUSSIAN_SOURCES:
+                    translated_title = title
+                    summary = bot_new.entry_summary(entry)
+                else:
+                    try:
+                        translated_title = bot_new.translate_title(title)
+                    except bot_new.TranslationError as err:
+                        print(f'{source}: {err}', flush=True)
+                        continue
+
+                    raw_summary = bot_new.entry_summary(entry)
+                    summary = bot_new.translate_long(raw_summary) if raw_summary else ''
+
+                photo = bot_new.rss_image(entry, url) or bot_new.article_image(url, feed_url)
+                caption = bot_new.caption(translated_title, source, url, summary)
+
+                try:
+                    bot_new.send(token, caption, photo, url)
+                except RuntimeError as err:
+                    print(f'{source}: {err}', flush=True)
+                    return
+
+                seen_urls.add(url)
+                seen_titles.add(nt)
+                posted += 1
+                print(f'Опубликовано: {translated_title}', flush=True)
+                time.sleep(4)
+                break
+    finally:
+        save_seen(seen_urls, seen_titles)
 
 
 def main():
