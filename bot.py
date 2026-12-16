@@ -39,7 +39,7 @@ def check(token):
         for entry, url, title in items[:2]:
             if source == 'StopGame':
                 translated_title = title
-                summary = bot_new.entry_summary(entry)
+                full_summary = bot_new.entry_summary(entry)
             else:
                 try:
                     translated_title = bot_new.translate_title(title)
@@ -48,23 +48,29 @@ def check(token):
                     continue
 
                 raw_summary = bot_new.entry_summary(entry)
-                if len(raw_summary.encode('utf-8')) > 480:
-                    raw_summary = (
-                        raw_summary.encode('utf-8')[:477:]
-                        .decode('utf-8', errors='ignore')
-                        .rstrip() + '…'
-                    )
                 try:
-                    summary = bot_new.translate_title(raw_summary) if raw_summary else ''
+                    full_summary = bot_new.translate_long(raw_summary) if raw_summary else ''
                 except bot_new.TranslationError:
-                    summary = ''
+                    full_summary = ''
 
             photo = bot_new.rss_image(entry, url) or bot_new.article_image(url, feed_url)
+
+            # 1. Фото + короткий заголовок + источник + кнопка «Читать»
+            short_caption = bot_new.caption(translated_title, source, url, '')
             try:
-                bot_new.send(token, bot_new.caption(translated_title, source, url, summary), photo, url)
+                bot_new.send(token, short_caption, photo, url)
             except RuntimeError as err:
                 print(f'{source}: {err}', flush=True)
                 return
+
+            # 2. Отдельное сообщение с полным текстом (если есть)
+            if full_summary and full_summary.strip() != translated_title.strip():
+                try:
+                    bot_new.send(token, full_summary[:4096])
+                except RuntimeError as err:
+                    print(f'{source}: {err}', flush=True)
+                    return
+
             print(f'Опубликовано: {translated_title}', flush=True)
             time.sleep(4)
 
