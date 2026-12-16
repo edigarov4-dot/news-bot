@@ -10,10 +10,19 @@ CHANNEL = '@YourNewsGames'
 FEEDS = bot_new.FEEDS
 RUSSIAN_SOURCES = bot_new.RUSSIAN_SOURCES
 
+# Максимум постов за один запуск
+MAX_POSTS_PER_RUN = 5
+
 
 def check(token):
     bot_new.CHANNEL = CHANNEL
+    posted = 0
+
     for source, feed_url in FEEDS.items():
+        if posted >= MAX_POSTS_PER_RUN:
+            print(f'Достигнут лимит {MAX_POSTS_PER_RUN} постов за запуск, остальные на следующий раз.', flush=True)
+            break
+
         try:
             entries = bot_new.read_feed(feed_url)
         except requests.RequestException as err:
@@ -32,6 +41,9 @@ def check(token):
             continue
 
         for entry, url, title in items[:1]:
+            if posted >= MAX_POSTS_PER_RUN:
+                break
+
             if source in RUSSIAN_SOURCES:
                 translated_title = title
                 summary = bot_new.entry_summary(entry)
@@ -55,6 +67,7 @@ def check(token):
                 return
 
             print(f'Опубликовано: {translated_title}', flush=True)
+            posted += 1
             time.sleep(4)
 
 
