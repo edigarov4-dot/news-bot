@@ -1,6 +1,8 @@
+import json
 import os
 import sys
 import time
+from pathlib import Path
 
 import requests
 
@@ -10,17 +12,40 @@ CHANNEL = '@YourNewsGames'
 FEEDS = bot_new.FEEDS
 RUSSIAN_SOURCES = bot_new.RUSSIAN_SOURCES
 
-# Максимум постов за один запуск
 MAX_POSTS_PER_RUN = 5
+SEEN_PATH = Path(__file__).resolve().parent / 'seen.json'
+MAX_SEEN = 2000
+
+
+def load_seen():
+    if not SEEN_PATH.exists():
+        return set()
+    try:
+        data = json.loads(SEEN_PATH.read_text(encoding='utf-8'))
+        if isinstance(data, list):
+            return set(data)
+    except (ValueError, OSError):
+        pass
+    return set()
+
+
+def save_seen(seen):
+    # оставляем последние MAX_SEEN ссылок, чтобы файл не разрастался
+    items = list(seen)[-MAX_SEEN:]
+    SEEN_PATH.write_text(
+        json.dumps(items, ensure_ascii=False, indent=2),
+        encoding='utf-8',
+    )
 
 
 def check(token):
     bot_new.CHANNEL = CHANNEL
+    seen = load_seen()
     posted = 0
 
     for source, feed_url in FEEDS.items():
         if posted >= MAX_POSTS_PER_RUN:
-            print(f'Достигнут лимит {MAX_POSTS_PER_RUN} постов за запуск, остальные на следующий раз.', flush=True)
+            print(f'Достигнут лимит {MAX_POSTS_PER_RUN} постов за запуск.', flush=True)
             break
 
         try:
@@ -40,9 +65,10 @@ def check(token):
             print(f'{source}: нет записей.', flush=True)
             continue
 
-        for entry, url, title in items[:1]:
-            if posted >= MAX_POSTS_PER_RUN:
-                break
+        # ищем первую новость с этого источника, которую ещё не отправляли
+        for entry, url, title in items:
+            if url in seen:
+                continue
 
             if source in RUSSIAN_SOURCES:
                 translated_title = title
@@ -66,9 +92,13 @@ def check(token):
                 print(f'{source}: {err}', flush=True)
                 return
 
-            print(f'Опубликовано: {translated_title}', flush=True)
+            seen.add(url)
             posted += 1
+            print(f'Опубликовано: {translated_title}', flush=True)
             time.sleep(4)
+            break  # с одного источника — максимум одну новость за запуск
+
+    save_seen(seen)
 
 
 def main():
