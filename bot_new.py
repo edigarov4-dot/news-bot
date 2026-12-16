@@ -6,12 +6,33 @@ import feedparser
 import requests
 
 CHANNEL = '@YourNewsGames'
+
 FEEDS = {
+    # Игры (англ.)
     'PC Gamer': 'https://www.pcgamer.com/rss/',
     'GameSpot': 'https://www.gamespot.com/feeds/news/',
     'Eurogamer': 'https://www.eurogamer.net/feed',
     'IGN': 'https://www.ign.com/rss/v2/articles/feed?categories=news',
+
+    # Игры (рус.)
     'StopGame': 'https://stopgame.ru/rss/news.xml',
+    'Игромания': 'https://www.igromania.ru/rss/news.xml',
+    'iXBT Games': 'https://ixbt.games/export/rss.xml',
+    'Shazoo': 'https://shazoo.ru/feed/rss',
+    'VGTimes': 'https://vgtimes.ru/rss.xml',
+
+    # Гаджеты и технологии (рус.)
+    '4PDA': 'https://4pda.to/feed/',
+    'Mobile-review': 'https://mobile-review.com/all/feed/',
+    '3DNews': 'https://3dnews.ru/news/rss/',
+    'iXBT': 'http://www.ixbt.com/export/news.rss',
+    'Ferra': 'https://ferra.ru/export/news-rss.xml',
+    'Trashbox': 'https://trashbox.ru/feed/news/',
+}
+
+RUSSIAN_SOURCES = {
+    'StopGame', 'Игромания', 'iXBT Games', 'Shazoo', 'VGTimes',
+    '4PDA', 'Mobile-review', '3DNews', 'iXBT', 'Ferra', 'Trashbox',
 }
 
 
@@ -83,7 +104,6 @@ def translate_long(text):
         try:
             translated_parts.append(translate_title(part))
         except TranslationError:
-            # если кусок не перевёлся — оставляем оригинал, чтобы не терять текст
             translated_parts.append(part)
     return ' '.join(translated_parts)
 
@@ -122,10 +142,10 @@ def caption(translated, source, url, summary=''):
     text = html.escape(translated)
     if summary:
         text = f'{text}\n\n{html.escape(summary)}'
-    text = f'{text}\n\nИсточник: <a href="{html.escape(url, quote=True)}">{html.escape(source)}</a>'
+    safe_url = html.escape(url or '', quote=True)
+    safe_source = html.escape(source)
+    text = f'{text}\n\nИсточник: <a href="{safe_url}">{safe_source}</a>'
     return text[:1024]
-
-
 
 
 def send(token, text, photo=None, url=None):
@@ -136,20 +156,15 @@ def send(token, text, photo=None, url=None):
             'caption': text[:1024],
             'parse_mode': 'HTML',
         }
-
-        if url:
-            payload['reply_markup'] = {
-                'inline_keyboard': [[{'text': 'Читать', 'url': url}]]
-            }
         r = requests.post(
-            f'https://api.telegram.org/bot{token}/sendMessage',
-            json={'chat_id': CHANNEL, 'text': text[:4096], 'parse_mode': 'HTML'},
+            f'https://api.telegram.org/bot{token}/sendPhoto',
+            json=payload,
             timeout=25,
         )
     else:
         r = requests.post(
             f'https://api.telegram.org/bot{token}/sendMessage',
-            json={'chat_id': CHANNEL, 'text': text[:4096]},
+            json={'chat_id': CHANNEL, 'text': text[:4096], 'parse_mode': 'HTML'},
             timeout=25,
         )
     try:
