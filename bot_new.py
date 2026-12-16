@@ -62,6 +62,32 @@ def translate_title(title):
     return translated
 
 
+def translate_long(text):
+    """Переводит длинный текст, разбивая его на куски по ~450 байт."""
+    if not text:
+        return ''
+    parts = []
+    current = ''
+    for word in text.split():
+        candidate = (current + ' ' + word).strip()
+        if len(candidate.encode('utf-8')) > 450 and current:
+            parts.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        parts.append(current)
+
+    translated_parts = []
+    for part in parts:
+        try:
+            translated_parts.append(translate_title(part))
+        except TranslationError:
+            # если кусок не перевёлся — оставляем оригинал, чтобы не терять текст
+            translated_parts.append(part)
+    return ' '.join(translated_parts)
+
+
 def entry_summary(entry):
     raw = entry.get('summary') or entry.get('description') or ''
     raw = re.sub(r'<[^>]+>', ' ', raw)
@@ -93,11 +119,13 @@ def article_image(article_url, feed_url):
 
 
 def caption(translated, source, url, summary=''):
-    text = translated
+    text = html.escape(translated)
     if summary:
-        text = f'{translated}\n\n{summary}'
-    text = f'{text}\n\nИсточник: {source}'
+        text = f'{text}\n\n{html.escape(summary)}'
+    text = f'{text}\n\nИсточник: <a href="{html.escape(url, quote=True)}">{html.escape(source)}</a>'
     return text[:1024]
+
+
 
 
 def send(token, text, photo=None, url=None):
@@ -106,14 +134,16 @@ def send(token, text, photo=None, url=None):
             'chat_id': CHANNEL,
             'photo': photo,
             'caption': text[:1024],
+            'parse_mode': 'HTML',
         }
+
         if url:
             payload['reply_markup'] = {
                 'inline_keyboard': [[{'text': 'Читать', 'url': url}]]
             }
         r = requests.post(
-            f'https://api.telegram.org/bot{token}/sendPhoto',
-            json=payload,
+            f'https://api.telegram.org/bot{token}/sendMessage',
+            json={'chat_id': CHANNEL, 'text': text[:4096], 'parse_mode': 'HTML'},
             timeout=25,
         )
     else:
